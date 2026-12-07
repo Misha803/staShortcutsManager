@@ -39,7 +39,7 @@ namespace staShortcutsManager
                 bootPath = openIMG.FileName;
                 bootName = openIMG.SafeFileName;
                 tBboot.Text = bootPath;
-                if (tBname.Text != "")
+                if (!string.IsNullOrWhiteSpace(tBname.Text))
                     butCreate.Enabled = true;
             }
         }
@@ -56,10 +56,7 @@ namespace staShortcutsManager
 
         private void tBname_TextChanged(object sender, EventArgs e)
         {
-            if (bootPath != null && tBname.Text != "")
-                butCreate.Enabled = true;
-            else
-                butCreate.Enabled = false;
+            butCreate.Enabled = (bootPath != null && !string.IsNullOrWhiteSpace(tBname.Text));
         }
 
         private void butCreate_Click(object sender, EventArgs e)
@@ -67,75 +64,85 @@ namespace staShortcutsManager
             string folderPath = Settings.Default.appFolder;
             string bootPathNew = Path.Combine(folderPath, bootName);
             string iconPathNew = Path.Combine(folderPath, iconName);
-            bool cancel = false;
 
-            if (!Directory.Exists(folderPath))
+            try
             {
-                Directory.CreateDirectory(folderPath);
+                if (!Directory.Exists(folderPath))
+                    Directory.CreateDirectory(folderPath);
+
+                bool sameBootFile = string.Equals(Path.GetFullPath(bootPath), Path.GetFullPath(bootPathNew), StringComparison.OrdinalIgnoreCase);
+                bool copyBoot = !sameBootFile;
+                bool overwriteBoot = false;
+
+                if (!sameBootFile && File.Exists(bootPathNew))
+                {
+                    DialogResult action;
+                    using (MessageForm mf = new MessageForm($"File {bootPathNew} already exists.\nDo you want to replace it?", "sta Shortcuts Manager", "YesNoCancel"))
+                    {
+                        action = mf.ShowDialog(this);
+                    }
+                    if (action == DialogResult.Yes)
+                        overwriteBoot = true;
+                    else if (action == DialogResult.No)
+                        copyBoot = false;
+                    else
+                        return;
+                }
+
+                bool usingDefaultIcon = string.Equals(iconPath, Settings.Default.appFolder, StringComparison.OrdinalIgnoreCase);
+                bool copyIcon = false;
+                bool overwriteIcon = false;
+
+                if (!usingDefaultIcon)
+                {
+                    bool sameIconFile = string.Equals(Path.GetFullPath(iconPath), Path.GetFullPath(iconPathNew), StringComparison.OrdinalIgnoreCase);
+                    copyIcon = !sameIconFile;
+
+                    if (!sameIconFile && File.Exists(iconPathNew))
+                    {
+                        DialogResult action;
+                        using (MessageForm mf = new MessageForm($"File {iconPathNew} already exists.\nDo you want to replace it?", "sta Shortcuts Manager", "YesNoCancel"))
+                        {
+                            action = mf.ShowDialog(this);
+                        }
+                        if (action == DialogResult.Yes)
+                            overwriteIcon = true;
+                        else if (action == DialogResult.No)
+                            copyIcon = false;
+                        else
+                            return;
+                    }
+                }
+
+                if (copyBoot)
+                    File.Copy(bootPath, bootPathNew, overwriteBoot);
+
+                if (usingDefaultIcon)
+                {
+                    if (!File.Exists(iconPathSSM))
+                    {
+                        using (MemoryStream ms = new MemoryStream())
+                        {
+                            Resources.disc.Save(ms);
+                            File.WriteAllBytes(iconPathSSM, ms.ToArray());
+                        }
+                    }
+                    iconPathNew = iconPathSSM;
+                }
+                else if (copyIcon)
+                {
+                    File.Copy(iconPath, iconPathNew, overwriteIcon);
+                }
+
+                if (Functions.CreateShortcut(bootPathNew, tBname.Text.Trim(), true, iconPathNew))
+                    this.Close();
             }
-
-            if (File.Exists(bootPathNew) && !bootPath.Contains(folderPath))
+            catch (Exception ex)
             {
-                Settings.Default.fileAction = 2;
-                using (MessageForm mf = new MessageForm($"File {bootPathNew} already exists.\nDo you want to replace it?", "sta Shortcuts Manager", "YesNoCancel"))
+                using (MessageForm mf = new MessageForm($"An error has occurred while creating shortcut:\n{ex.Message}", "sta Shortcuts Manager - Error", "Default"))
                 {
                     mf.ShowDialog(this);
                 }
-                switch (Settings.Default.fileAction)
-                {
-                    case 0:
-                        File.Copy(bootPath, bootPathNew, true);
-                        break;
-                    case 1:
-                        break;
-                    case 2:
-                        cancel = true;
-                        break;
-                }
-            }
-            else
-                File.Copy(bootPath, bootPathNew);
-
-            if (!File.Exists(iconPathSSM))
-            {
-                byte[] data;
-                using (MemoryStream ms = new MemoryStream())
-                {
-                    Resources.disc.Save(ms);
-                    data = ms.ToArray();
-                }
-                File.WriteAllBytes(iconPathSSM, data);
-            }
-
-            if (File.Exists(iconPathNew))
-            {
-                if (!cancel &&  iconPathNew != Path.Combine(Settings.Default.appFolder, "disc.ico"))
-                {
-                    Settings.Default.fileAction = 2;
-                    using (MessageForm mf = new MessageForm($"File {iconPathNew} already exists.\nDo you want to replace it?", "sta Shortcuts Manager", "YesNoCancel"))
-                    {
-                        mf.ShowDialog(this);
-                    }
-                    switch (Settings.Default.fileAction)
-                    {
-                        case 0:
-                            File.Copy(iconPath, iconPathNew, true);
-                            break;
-                        case 1:
-                            break;
-                        case 2:
-                            cancel = true;
-                            break;
-                    }
-                }
-            }
-            else
-                File.Copy(iconPath, iconPathNew);
-
-            if (!cancel)
-            {
-                try { Functions.CreateShortcut(bootPathNew, tBname.Text, true, iconPathNew); this.Close(); }
-                catch (Exception ex) { MessageBox.Show($"An error has occurred while creating shortcut:\n{ex}\nTry changing shortcut name.", "sta Shortcuts Manager - Error", MessageBoxButtons.OK, MessageBoxIcon.Error); }
             }
         }
 

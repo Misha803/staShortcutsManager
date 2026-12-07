@@ -1,12 +1,10 @@
 ﻿using staShortcutsManager.Properties;
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data;
 using System.Drawing;
 using System.IO;
-using System.IO.Pipes;
 using System.Linq;
 using System.Net;
 using System.Text;
@@ -18,12 +16,13 @@ namespace staShortcutsManager
 {
     public partial class RecoveryForm : Form
     {
-        String[] RecoveryURLS;
-        string targetPath;
-        string iconPath;
-        string recoveryName;
-        int recovery;
-        public RecoveryForm(String[] RecoveryNames, String[] RecoveryDescs, String[] recoveryURLS)
+        private readonly string[] RecoveryURLS;
+        private string targetPath;
+        private string iconPath;
+        private string recoveryName;
+        private int recovery;
+
+        public RecoveryForm(string[] RecoveryNames, string[] RecoveryDescs, string[] recoveryURLS)
         {
             RecoveryURLS = recoveryURLS;
             InitializeComponent();
@@ -37,81 +36,64 @@ namespace staShortcutsManager
                 butCancel.Location = new Point(GetProperSize(109), GetProperSize(380) - 20);
             }
 
-            int chetchik = 0;
-            foreach (string tag in RecoveryNames)
+            for (int i = 0; i < RecoveryNames.Length; i++)
             {
-                int recoveryIcon = 0;
+                string name = RecoveryNames[i];
+                int recoveryIcon;
 
-                switch (tag[0])
+                switch (name[0])
                 {
-                    case ('T'):
-                        recoveryIcon = 0;
-                        break;
-                    case ('O'):
-                        recoveryIcon = 1;
-                        break;
-                    case ('P'):
-                        recoveryIcon = 2;
-                        break;
-                    default:
-                        recoveryIcon = 3;
-                        break;
+                    case 'T': recoveryIcon = 0; break;
+                    case 'O': recoveryIcon = 1; break;
+                    case 'P': recoveryIcon = 2; break;
+                    default: recoveryIcon = 3; break;
                 }
 
-                RecoveryButton rb = new RecoveryButton();
-                rb.RecoveryIcon = recoveryIcon;
-                rb.RecoveryDesc = RecoveryDescs[chetchik];
-                rb.Tag = (chetchik.ToString() + tag);
-                chetchik++;
-                rb.MouseClick += new MouseEventHandler(this.custom_Click);
+                RecoveryButton rb = new RecoveryButton
+                {
+                    RecoveryIcon = recoveryIcon,
+                    RecoveryDesc = RecoveryDescs[i],
+                    Tag = Tuple.Create(i, name)
+                };
+                rb.MouseClick += custom_Click;
                 flMain.Controls.Add(rb);
             }
         }
 
-        private void custom_Click(object sender, EventArgs e)
+        private async void custom_Click(object sender, EventArgs e)
         {
             var button = (RecoveryButton)sender;
-            string tag = button.Tag.ToString();
+            var tagData = (Tuple<int, string>)button.Tag;
+            int index = tagData.Item1;
+            string rawName = tagData.Item2;
+            string suffix = new string(rawName.SkipWhile(c => !char.IsDigit(c)).ToArray());
+            string labelSuffix = (string.IsNullOrEmpty(suffix) || suffix == "1") ? "" : $" - {suffix}";
 
-            switch (tag[1])
+            switch (rawName[0])
             {
-                case ('T'):
-                    targetPath = Path.Combine(Settings.Default.appFolder, $"twrp{tag[5]}.img");
+                case 'T':
+                    targetPath = Path.Combine(Settings.Default.appFolder, $"twrp{suffix}.img");
                     iconPath = Path.Combine(Settings.Default.appFolder, "twrp.ico");
-                    recoveryName = (tag[5] == '1') ? $"TWRP" : $"TWRP - {tag[5]}";
+                    recoveryName = "TWRP" + labelSuffix;
                     recovery = 0;
                     break;
-                case ('O'):
-                    targetPath = Path.Combine(Settings.Default.appFolder, $"ofox{tag[5]}.img");
+                case 'O':
+                    targetPath = Path.Combine(Settings.Default.appFolder, $"ofox{suffix}.img");
                     iconPath = Path.Combine(Settings.Default.appFolder, "ofox.ico");
-                    recoveryName = (tag[5] == '1') ? $"oFox recovery" : $"oFox recovery - {tag[5]}";
+                    recoveryName = "oFox recovery" + labelSuffix;
                     recovery = 1;
                     break;
-                case ('P'):
-                    targetPath = Path.Combine(Settings.Default.appFolder, $"pbrp{tag[5]}.img");
+                case 'P':
+                    targetPath = Path.Combine(Settings.Default.appFolder, $"pbrp{suffix}.img");
                     iconPath = Path.Combine(Settings.Default.appFolder, "pbrp.ico");
-                    recoveryName = (tag[5] == '1') ? $"PBRP" : $"PBRP - {tag[5]}";
+                    recoveryName = "PBRP" + labelSuffix;
                     recovery = 2;
                     break;
+                default:
+                    return;
             }
 
-
-
-            switch (tag[0])
-            {
-                case ('0'):
-                    CreateRecoveryShortcut(RecoveryURLS[0]);
-                    break;
-                case ('1'):
-                    CreateRecoveryShortcut(RecoveryURLS[1]);
-                    break;
-                case ('2'):
-                    CreateRecoveryShortcut(RecoveryURLS[2]);
-                    break;
-                case ('3'):
-                    CreateRecoveryShortcut(RecoveryURLS[3]);
-                    break;
-            }
+            await CreateRecoveryShortcut(RecoveryURLS[index]);
         }
 
         private void butCancel_Click(object sender, EventArgs e)
@@ -121,222 +103,115 @@ namespace staShortcutsManager
 
         private async Task CreateRecoveryShortcut(string recoveryURL)
         {
-            Uri recoveryURI = new Uri(recoveryURL);
-            ProgressForm pf = new ProgressForm("Cancel");
-            pf.Location = new Point(
-                    this.Left + (this.Width - pf.Width) / 2,
-                    this.Top + (this.Height - pf.Height) / 2
-                );
-            this.Enabled = false;
-
-            CancellationTokenSource cts = new CancellationTokenSource();
-            CancellationToken token = cts.Token;
-            NamedPipeServerStream pipeServer = null;
-
-            string recoveryBaseName = "";
-            switch (recovery)
+            if (!Functions.InternetAvailability())
             {
-                case 0:
-                    recoveryBaseName = "twrp";
-                    break;
-                case 1:
-                    recoveryBaseName = "ofox";
-                    break;
-                case 2:
-                    recoveryBaseName = "pbrp";
-                    break;
+                using (MessageForm mf = new MessageForm("No Internet connection. Please connect and try again.", "sta Shortcuts Manager - Error", "Default"))
+                {
+                    mf.ShowDialog(this);
+                }
+                return;
             }
 
+            string recoveryBaseName = recovery == 0 ? "twrp" : recovery == 1 ? "ofox" : "pbrp";
             string icoPath = Path.Combine(Settings.Default.appFolder, $"{recoveryBaseName}.ico");
 
-            Task.Run(async () =>
+            if (File.Exists(targetPath) && File.Exists(icoPath))
             {
-                pipeServer = new NamedPipeServerStream("RecoveryPipe", PipeDirection.Out);
-                try
+                DialogResult action;
+                using (MessageForm mf = new MessageForm("This recovery is downloaded. Do you want to override it?", "sta Shortcuts Manager", "YesNo"))
                 {
-                    pipeServer.WaitForConnection();
-                    cts.Cancel();
+                    action = mf.ShowDialog(this);
                 }
-                catch (ObjectDisposedException)
+                if (action == DialogResult.No)
                 {
+                    if (Functions.CreateShortcut(targetPath, recoveryName, true, iconPath))
+                        this.Close();
+                    return;
                 }
-            });
+                if (action == DialogResult.Cancel)
+                {
+                    return;
+                }
+            }
 
+            this.Enabled = false;
+            CancellationTokenSource cts = new CancellationTokenSource();
+            ProgressForm pf = new ProgressForm("Cancel", cts);
+            pf.Location = new Point(
+                this.Left + (this.Width - pf.Width) / 2,
+                this.Top + (this.Height - pf.Height) / 2
+            );
+
+            bool downloadingIcon = false;
 
             try
             {
-                WebClient client = new WebClient();
+                if (!Directory.Exists(Settings.Default.appFolder))
+                    Directory.CreateDirectory(Settings.Default.appFolder);
 
-                if (Functions.InternetAvailability())
-                {
-                    if (File.Exists(targetPath) && File.Exists(icoPath))
-                    {
-                        using (MessageForm mf = new MessageForm("This recovery is downloaded. Do you want to override it?", "sta Shortcuts Manager", "YesNo"))
-                        {
-                            Settings.Default.fileAction = 0;
-                            mf.ShowDialog(this);
-                        }
-                        if (Settings.Default.fileAction == 1)
-                        {
-                            Functions.CreateShortcut(targetPath, recoveryName, true, iconPath);
-                            pf.Close();
-                            this.Enabled = true;
-                            this.Close();
-                            return;
-                        }
-                    }
+                pf.Show(this);
+                pf.UpdateProgress(0, "(1/2): Downloading recovery image...");
+                await Task.Delay(500, cts.Token);
 
-                    pf.Show();
-                    pf.UpdateProgress(0, "(1/2): Downloading recovery image...");
+                await DownloadFileAsync(new Uri(recoveryURL), targetPath, "(1/2): Downloading recovery image...", pf, cts.Token);
 
-                    await Task.Delay(950, token);
+                downloadingIcon = true;
+                pf.UpdateProgress(0, "(2/2): Downloading recovery icon...");
+                Uri icoURI = new Uri($"https://github.com/Alexey-Proger/files/releases/download/SSM/{recoveryBaseName}.ico");
 
-                    if (!Directory.Exists(Settings.Default.appFolder))
-                    {
-                        Directory.CreateDirectory(Settings.Default.appFolder);
-                    }
+                await DownloadFileAsync(icoURI, icoPath, "(2/2): Downloading recovery icon...", pf, cts.Token);
 
-                    using (token.Register(() =>
-                    {
-                        try { client.CancelAsync(); } catch { }
-                    }))
-                    {
-                        await Task.Run(() =>
-                        {
-                            try
-                            {
-                                client.DownloadProgressChanged += (s, e) =>
-                                {
-                                    pf.UpdateProgress((e.ProgressPercentage), "(1/2): Downloading recovery image...");
-                                };
+                pf.UpdateProgress(100, "Completed!");
+                await Task.Delay(400, cts.Token);
 
-                                client.DownloadFileAsync(recoveryURI, targetPath);
-
-                                bool finished = false;
-                                bool cancelled = false;
-
-                                client.DownloadFileCompleted += (s, e) =>
-                                {
-                                    finished = true;
-                                    cancelled = e.Cancelled;
-                                };
-
-                                while (!finished)
-                                {
-                                    token.ThrowIfCancellationRequested();
-                                    Application.DoEvents();
-                                    Thread.Sleep(10);
-                                }
-
-                                if (cancelled || token.IsCancellationRequested)
-                                    throw new OperationCanceledException(token);
-                            }
-                            catch (OperationCanceledException)
-                            {
-                                throw;
-                            }
-                            catch
-                            {
-                                using (MessageForm mf = new MessageForm($"Failed to download {recoveryBaseName} image.", "sta Shortcuts Manager - Error", "Default"))
-                                {
-                                    mf.ShowDialog(pf);
-                                }
-                                pf.Close();
-                                this.Enabled = true;
-                            }
-                        }, token);
-
-                        token.ThrowIfCancellationRequested();
-
-                        pf.UpdateProgress(0, "(2/2): Downloading recovery icon...");
-
-                        await Task.Run(() =>
-                        {
-                            Uri icoURI = new Uri($"https://github.com/Alexey-Proger/files/releases/download/SSM/{recoveryBaseName}.ico");
-
-                            try
-                            {
-                                client.DownloadProgressChanged += (s, e) =>
-                                {
-                                    pf.UpdateProgress((e.ProgressPercentage), "(2/2): Downloading recovery icon...");
-                                };
-
-                                client.DownloadFileAsync(icoURI, icoPath);
-
-                                bool finished = false;
-                                bool cancelled = false;
-
-                                client.DownloadFileCompleted += (s, e) =>
-                                {
-                                    finished = true;
-                                    cancelled = e.Cancelled;
-                                };
-
-                                while (!finished)
-                                {
-                                    token.ThrowIfCancellationRequested();
-                                    Application.DoEvents();
-                                    Thread.Sleep(10);
-                                }
-
-                                if (cancelled || token.IsCancellationRequested)
-                                    throw new OperationCanceledException(token);
-                            }
-                            catch (OperationCanceledException)
-                            {
-                                throw;
-                            }
-                            catch
-                            {
-                                using (MessageForm mf = new MessageForm($"Failed to download {recoveryBaseName} icon.", "sta Shortcuts Manager - Error", "Default"))
-                                {
-                                    mf.ShowDialog(pf);
-                                }
-                                pf.Close();
-                                this.Enabled = true;
-                            }
-                        }, token);
-                    }
-
-                    await Task.Delay(1300, token);
-                    pf.UpdateProgress(100, "Completed!");
-                    await Task.Delay(500, token);
-                    Functions.CreateShortcut(targetPath, recoveryName, true, iconPath);
-                    pf.Close();
-                    this.Enabled = true;
+                pf.ForceClose();
+                this.Enabled = true;
+                if (Functions.CreateShortcut(targetPath, recoveryName, true, iconPath))
                     this.Close();
-                }
-                else
-                {
-                    using (MessageForm mf = new MessageForm("No Internet connection. Please connect and try again.", "sta Shortcuts Manager - Error", "Default"))
-                    {
-                        mf.ShowDialog(this);
-                    }
-                    this.Enabled = true;
-                }
             }
             catch (OperationCanceledException)
             {
-                if (File.Exists(targetPath))
-                    File.Delete(targetPath);
-
-                pf.Close();
+                if (File.Exists(targetPath)) File.Delete(targetPath);
+                if (downloadingIcon && File.Exists(icoPath)) File.Delete(icoPath);
+                pf.ForceClose();
                 this.Enabled = true;
             }
             catch (Exception ex)
             {
-                using (MessageForm mf = new MessageForm($"An error has occurred: \n{ex}", "sta Shortcuts Manager - Error", "Default"))
+                if (File.Exists(targetPath)) File.Delete(targetPath);
+                if (downloadingIcon && File.Exists(icoPath)) File.Delete(icoPath);
+                pf.ForceClose();
+                using (MessageForm mf = new MessageForm($"Failed to download {recoveryBaseName}.\nError: {ex.Message}", "sta Shortcuts Manager - Error", "Default"))
                 {
                     mf.ShowDialog(this);
                 }
-                pf.Close();
                 this.Enabled = true;
             }
             finally
             {
-                try { pipeServer?.Dispose(); } catch { }
                 cts.Dispose();
                 this.Activate();
+            }
+        }
+
+        private async Task DownloadFileAsync(Uri uri, string destinationPath, string statusText, ProgressForm pf, CancellationToken token)
+        {
+            using (WebClient client = new WebClient())
+            using (token.Register(() => client.CancelAsync()))
+            {
+                client.DownloadProgressChanged += (s, e) =>
+                {
+                    pf.UpdateProgress(e.ProgressPercentage, statusText);
+                };
+
+                try
+                {
+                    await client.DownloadFileTaskAsync(uri, destinationPath);
+                }
+                catch (WebException ex) when (ex.Status == WebExceptionStatus.RequestCanceled || token.IsCancellationRequested)
+                {
+                    throw new OperationCanceledException(token);
+                }
             }
         }
 

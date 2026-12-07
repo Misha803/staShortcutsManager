@@ -1,5 +1,4 @@
-﻿using IWshRuntimeLibrary;
-using Newtonsoft.Json;
+﻿using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using staShortcutsManager.Properties;
 using System;
@@ -28,9 +27,11 @@ namespace staShortcutsManager
 
         public MainForm()
         {
-            if (Functions.staCheck() == false && Functions.InternetAvailability())
+            bool hasInternet = Functions.InternetAvailability();
+
+            if (Functions.staCheck() == false && hasInternet)
             {
-                DialogResult result = MessageBox.Show("sta not detected.\nDo you want to download it?", "sta Shortcuts Manager - Error", MessageBoxButtons.YesNo,MessageBoxIcon.Error);
+                DialogResult result = MessageBox.Show("sta not detected.\nDo you want to download it?", "sta Shortcuts Manager - Error", MessageBoxButtons.YesNo, MessageBoxIcon.Error);
                 if (result == DialogResult.Yes)
                 {
                     if (Functions.staUpdate())
@@ -52,7 +53,7 @@ namespace staShortcutsManager
                 else
                     Environment.Exit(0);
             }
-            else if (Functions.staCheck() == false && !Functions.InternetAvailability())
+            else if (Functions.staCheck() == false && !hasInternet)
             {
                 using (MessageForm mf = new MessageForm("sta not detected.\nDownload it manually or connect to Internet and try again.", "sta Shortcuts Manager - Error", "Default"))
                 {
@@ -74,12 +75,11 @@ namespace staShortcutsManager
             settings.Image = (Image)new Bitmap((Image)Resources.settings, new Size(properIconSize, properIconSize));
             about.Image = (Image)new Bitmap((Image)Resources.about, new Size(properIconSize, properIconSize));
 
-            if (!Functions.InternetAvailability())
+            if (!hasInternet)
             {
                 recovery.Enabled = false;
                 recovery.Text = "No internet connection";
             }
-            
         }
 
         #endregion
@@ -93,20 +93,24 @@ namespace staShortcutsManager
 
         private async void recovery_Click(object sender, EventArgs e)
         {
+            recovery.Enabled = false;
             recovery.Text = "Please wait...";
 
-            if (checkDeviceSupported())
+            try
             {
-                if (FetchDevice())
+                if (await FetchDeviceRecoveriesAsync())
                 {
-                    RecoveryForm fr = new RecoveryForm(RecoveryNames, RecoveryDescs, RecoveryURLs);
-                    this.Enabled = false;
-                    fr.ShowDialog(this);
-                    this.Enabled = true;
+                    using (RecoveryForm fr = new RecoveryForm(RecoveryNames, RecoveryDescs, RecoveryURLs))
+                    {
+                        fr.ShowDialog(this);
+                    }
                 }
             }
-            recovery.Text = "Create recovery shortcut";
-            recovery.Enabled = true;
+            finally
+            {
+                recovery.Text = "Create recovery shortcut";
+                recovery.Enabled = true;
+            }
         }
 
         private void custom_Click(object sender, EventArgs e)
@@ -148,100 +152,90 @@ namespace staShortcutsManager
         #endregion
 
         #region Tasks
-        private bool checkDeviceSupported()
+        private async Task<bool> FetchDeviceRecoveriesAsync()
         {
-            ManagementObjectSearcher searcher = new ManagementObjectSearcher("SELECT Model FROM Win32_ComputerSystem");
             string model = null;
-
-            foreach (ManagementObject obj in searcher.Get())
+            using (ManagementObjectSearcher searcher = new ManagementObjectSearcher("SELECT Model FROM Win32_ComputerSystem"))
             {
-                model = (string)obj["Model"];
+                foreach (ManagementObject obj in searcher.Get())
+                {
+                    model = obj["Model"] as string;
+                }
             }
 
-#if DEBUG
+            #if DEBUG
             model = "Pad 5";
-#endif
+            #endif
 
             try
             {
+                string jsonUrl = "https://raw.githubusercontent.com/Alexey-Proger/files/main/SSM/ssm.json";
+                string jsonContent;
                 using (var client = new WebClient())
                 {
-                    string jsonUrl = "https://raw.githubusercontent.com/Alexey-Proger/files/main/SSM/ssm.json";
-                    string jsonContent = client.DownloadString(jsonUrl);
+                    jsonContent = await client.DownloadStringTaskAsync(jsonUrl);
+                }
 
-                    JObject root = JObject.Parse(jsonContent);
-                    JObject deviceData = (JObject)root["SupportedDevices"];
+                JObject root = JObject.Parse(jsonContent);
+                JObject supportedDevices = root["SupportedDevices"] as JObject;
 
-                    foreach (var property in deviceData.Properties())
+                bool isSupported = false;
+                if (!string.IsNullOrWhiteSpace(model) && supportedDevices != null)
+                {
+                    foreach (var property in supportedDevices.Properties())
                     {
-                        if ((property.ToString()).Contains(model))
+                        if (property.ToString().IndexOf(model, StringComparison.OrdinalIgnoreCase) >= 0)
                         {
-                            Settings.Default.deviceName = model;
-                            Settings.Default.Save();
-                            return true;
+                            isSupported = true;
+                            break;
                         }
                     }
-                    using (MessageForm mf = new MessageForm($"Your device is not supported... yet.\nDevice model: {model}.\nContact the developer if you would like your device (maybe) receive support in the future.", "sta Shortcuts Manager - Error", "Default"))
+                }
+
+                JObject deviceData = !string.IsNullOrWhiteSpace(model) ? root[model] as JObject : null;
+
+                if (!isSupported || deviceData == null)
+                {
+                    using (MessageForm mf = new MessageForm($"Your device is not supported... yet.\nDevice model: {model ?? "Unknown"}.\nContact the developer if you would like your device (maybe) receive support in the future.", "sta Shortcuts Manager - Error", "Default"))
                     {
-                        mf.ShowDialog();
+                        mf.ShowDialog(this);
                     }
                     return false;
                 }
+
+                Settings.Default.deviceName = model;
+                Settings.Default.Save();
+
+                List<string> recoveryUrls = new List<string>();
+                List<string> descriptions = new List<string>();
+                List<string> names = new List<string>();
+
+                foreach (var property in deviceData.Properties())
+                {
+                    string propName = property.Name;
+                    string propValue = property.Value.ToString();
+
+                    if (propName.Contains("desk"))
+                        descriptions.Add(propValue);
+                    else
+                    {
+                        recoveryUrls.Add(propValue);
+                        names.Add(propName);
+                    }
+                }
+
+                RecoveryNames = names.ToArray();
+                RecoveryDescs = descriptions.ToArray();
+                RecoveryURLs = recoveryUrls.ToArray();
+                return true;
             }
             catch (Exception ex)
             {
-                using (MessageForm mf = new MessageForm($"Failed to fetch recovery links. Please try again. \nIf this error still occurs contact developer.\nError details: {ex}", "sta Shortcuts Manager - Error", "Default"))
+                using (MessageForm mf = new MessageForm($"Failed to fetch recovery links. Please try again. \nIf this error still occurs contact developer.\nError details: {ex.Message}", "sta Shortcuts Manager - Error", "Default"))
                 {
-                    mf.ShowDialog();
-                    return false;
+                    mf.ShowDialog(this);
                 }
-            }
-        }
-
-        private bool FetchDevice()
-        {
-            try
-            {
-                using (var client = new WebClient())
-                {
-                    string jsonUrl = "https://raw.githubusercontent.com/Alexey-Proger/files/main/SSM/ssm.json";
-                    string jsonContent = client.DownloadString(jsonUrl);
-
-                    JObject root = JObject.Parse(jsonContent);
-                    JObject deviceData = (JObject)root[Settings.Default.deviceName];
-
-                    List<string> recoveryUrls = new List<string>();
-                    List<string> descriptions = new List<string>();
-                    List<string> names = new List<string>();
-
-                    foreach (var property in deviceData.Properties())
-                    {
-                        string propName = property.Name;
-                        string propValue = property.Value.ToString();
-
-                        if (propName.Contains("desk"))
-                        {
-                            descriptions.Add(propValue);
-                        }
-                        else
-                        {
-                            recoveryUrls.Add(propValue);
-                            names.Add(propName);
-                        }
-                    }
-                    RecoveryNames = names.ToArray();
-                    RecoveryDescs = descriptions.ToArray();
-                    RecoveryURLs = recoveryUrls.ToArray();
-                    return true;
-                }
-            }
-            catch(Exception ex)
-            {
-                using (MessageForm mf = new MessageForm($"Failed to fetch recovery links. Please try again. \nIf this error still occurs contact developer.\nError details: {ex}", "sta Shortcuts Manager - Error", "Default"))
-                {
-                    mf.ShowDialog();
-                    return false;
-                }
+                return false;
             }
         }
         #endregion

@@ -1,5 +1,4 @@
-﻿using IWshRuntimeLibrary;
-using staShortcutsManager.Properties;
+﻿using staShortcutsManager.Properties;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -43,166 +42,154 @@ namespace staShortcutsManager
 
         private void Change_Click(object sender, EventArgs e)
         {
+            DialogResult folderAction;
             using (MessageForm mf = new MessageForm($"Current app folder: {Settings.Default.appFolder}", "sta Shortcuts Manager", "AppFolder"))
             {
-                Settings.Default.fileAction = 0;
-                mf.ShowDialog(this);
+                folderAction = mf.ShowDialog(this);
             }
-            if (Settings.Default.fileAction == 0)
+
+            if (folderAction == DialogResult.Yes)
             {
-                if (FolderSelect.ShowDialog(this) == DialogResult.OK)
-                {
-                    string selectedPath = Path.Combine(FolderSelect.SelectedPath, "bootfiles");
-                    if (!Directory.Exists(selectedPath))
-                    {
-                        Directory.CreateDirectory(selectedPath);
-                    }
-
-                    using (MessageForm mf = new MessageForm($"Do you want to copy files into {selectedPath}?", "sta Shortcuts Manager", "YesNo"))
-                    {
-                        Settings.Default.fileAction = 0;
-                        mf.ShowDialog(this);
-                    }
-
-                    if (Settings.Default.fileAction == 0)
-                    {
-                        String[] files = Directory.GetFiles(Settings.Default.appFolder);
-
-                        try
-                        {
-                            foreach (string file in files)
-                            {
-                                string filename = Path.GetFileName(file);
-                                string newFile = Path.Combine(selectedPath, filename);
-                                if (System.IO.File.Exists(newFile))
-                                {
-                                    using (MessageForm mf = new MessageForm($"File exist: {newFile}\nDo you want to override it?", "sta Shortcuts Manager", "YesNo"))
-                                    {
-                                        Settings.Default.fileAction = 0;
-                                        mf.ShowDialog(this);
-                                    }
-                                    if (Settings.Default.fileAction == 0)
-                                    {
-                                        System.IO.File.Copy(file, newFile, true);
-                                        System.IO.File.Delete(file);
-                                    }
-                                }
-                                else
-                                {
-                                    System.IO.File.Copy(file, newFile, true);
-                                    System.IO.File.Delete(file);
-                                }
-                            }
-                        }
-                        catch (System.IO.FileLoadException ex)
-                        {
-                            using (MessageForm mf = new MessageForm($"Failed to move files!\nApp can't access to files.\nIt's recommended to restart this app.", "sta Shortcuts Manager - completed", "Default"))
-                            {
-                                mf.ShowDialog(this);
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            using (MessageForm mf = new MessageForm($"Failed to move files!\nError:{ex}\nRecommended to change app folder.", "sta Shortcuts Manager - completed", "Default"))
-                            {
-                                mf.ShowDialog(this);
-                            }
-                        }
-                    }
-
-
-                    Settings.Default.appFolder = selectedPath;
-                    using (MessageForm mf = new MessageForm($"App folder changed to {selectedPath}\nPlease re-create shortcuts.", "sta Shortcuts Manager - completed", "Default"))
-                    {
-                        mf.ShowDialog(this);
-                    }
-                }
-                else
+                if (FolderSelect.ShowDialog(this) != DialogResult.OK)
                 {
                     using (MessageForm mf = new MessageForm("Please select folder to change it!", "sta Shortcuts Manager", "Default"))
                     {
                         mf.ShowDialog(this);
                     }
+                    return;
                 }
-            }
-            else if (Settings.Default.fileAction == 1)
-            {
-                using (MessageForm mf = new MessageForm(@"Do you want to copy files into C:\sta\bootfiles?", "sta Shortcuts Manager", "YesNo"))
+
+                string selectedPath = Path.Combine(FolderSelect.SelectedPath, "bootfiles");
+                if (string.Equals(Path.GetFullPath(selectedPath).TrimEnd('\\'), Path.GetFullPath(Settings.Default.appFolder).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
                 {
-                    Settings.Default.fileAction = 0;
+                    using (MessageForm mf = new MessageForm("This folder is already set as the app folder.", "sta Shortcuts Manager", "Default"))
+                    {
+                        mf.ShowDialog(this);
+                    }
+                    return;
+                }
+
+                bool moveSuccess = true;
+                using (MessageForm mf = new MessageForm($"Do you want to copy files into {selectedPath}?", "sta Shortcuts Manager", "YesNo"))
+                {
+                    if (mf.ShowDialog(this) == DialogResult.Yes)
+                        moveSuccess = MoveAppFiles(Settings.Default.appFolder, selectedPath);
+                }
+
+                if (!moveSuccess)
+                    return;
+
+                if (!Directory.Exists(selectedPath))
+                    Directory.CreateDirectory(selectedPath);
+
+                Settings.Default.appFolder = selectedPath;
+                Settings.Default.Save();
+
+                using (MessageForm mf = new MessageForm($"App folder changed to {selectedPath}\nPlease re-create shortcuts.", "sta Shortcuts Manager - completed", "Default"))
+                {
                     mf.ShowDialog(this);
                 }
+            }
+            else if (folderAction == DialogResult.No)
+            {
+                string defaultPath = @"C:\sta\bootfiles";
+                bool moveSuccess = true;
 
-                if (Settings.Default.fileAction == 0)
+                using (MessageForm mf = new MessageForm(@"Do you want to copy files into C:\sta\bootfiles?", "sta Shortcuts Manager", "YesNo"))
                 {
-                    String[] files = Directory.GetFiles(Settings.Default.appFolder);
-
-                    try
-                    {
-                        foreach (string file in files)
-                        {
-                            string filename = Path.GetFileName(file);
-                            string newFile = Path.Combine(@"C:\sta\bootfiles", filename);
-                            if (System.IO.File.Exists(newFile))
-                            {
-                                using (MessageForm mf = new MessageForm($"File exist: {newFile}\nDo you want to override it?", "sta Shortcuts Manager", "YesNo"))
-                                {
-                                    Settings.Default.fileAction = 0;
-                                    mf.ShowDialog(this);
-                                }
-                                if (Settings.Default.fileAction == 0)
-                                {
-                                    System.IO.File.Copy(file, newFile, true);
-                                    System.IO.File.Delete(file);
-                                }
-                            }
-                            else
-                            {
-                                System.IO.File.Copy(file, newFile, true);
-                                System.IO.File.Delete(file);
-                            }
-                        }
-                    }
-                    catch (System.IO.IOException ex)
-                    {
-                        using (MessageForm mf = new MessageForm($"Failed to move files!\nApp can't access to files.\nIt's recommended to restart app.", "sta Shortcuts Manager - completed", "Default"))
-                        {
-                            mf.ShowDialog(this);
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        using (MessageForm mf = new MessageForm($"Failed to move files!\nError:{ex}\nRecommended to change app folder.", "sta Shortcuts Manager - completed", "Default"))
-                        {
-                            mf.ShowDialog(this);
-                        }
-                    }
+                    if (mf.ShowDialog(this) == DialogResult.Yes)
+                        moveSuccess = MoveAppFiles(Settings.Default.appFolder, defaultPath);
                 }
 
-                Settings.Default.appFolder = @"C:\sta\bootfiles";
+                if (!moveSuccess)
+                    return;
+
+                if (!Directory.Exists(defaultPath))
+                    Directory.CreateDirectory(defaultPath);
+
+                Settings.Default.appFolder = defaultPath;
+                Settings.Default.Save();
+
                 using (MessageForm mf = new MessageForm($"App folder restored to: {Settings.Default.appFolder}\nPlease re-create shortcuts.", "sta Shortcuts Manager - completed", "Default"))
                 {
                     mf.ShowDialog(this);
                 }
             }
-            Settings.Default.Save();
+        }
+
+        private bool MoveAppFiles(string sourceFolder, string targetFolder)
+        {
+            try
+            {
+                if (!Directory.Exists(targetFolder))
+                    Directory.CreateDirectory(targetFolder);
+
+                if (!Directory.Exists(sourceFolder))
+                    return true;
+
+                foreach (string file in Directory.GetFiles(sourceFolder))
+                {
+                    string newFile = Path.Combine(targetFolder, Path.GetFileName(file));
+                    if (System.IO.File.Exists(newFile))
+                    {
+                        using (MessageForm mf = new MessageForm($"File exist: {newFile}\nDo you want to override it?", "sta Shortcuts Manager", "YesNo"))
+                        {
+                            if (mf.ShowDialog(this) != DialogResult.Yes)
+                                continue;
+                        }
+                    }
+
+                    System.IO.File.Copy(file, newFile, true);
+                    System.IO.File.Delete(file);
+                }
+                return true;
+            }
+            catch (System.IO.IOException)
+            {
+                using (MessageForm mf = new MessageForm("Failed to move files!\nApp can't access to files.\nIt's recommended to restart this app.", "sta Shortcuts Manager - Error", "Default"))
+                {
+                    mf.ShowDialog(this);
+                }
+                return false;
+            }
+            catch (Exception ex)
+            {
+                using (MessageForm mf = new MessageForm($"Failed to move files!\nError:{ex}\nRecommended to change app folder.", "sta Shortcuts Manager - Error", "Default"))
+                {
+                    mf.ShowDialog(this);
+                }
+                return false;
+            }
         }
 
         private void Clean_Click(object sender, EventArgs e)
         {
+            DialogResult confirm;
             using (MessageForm mf = new MessageForm($"This action will delete ALL FILES in {Settings.Default.appFolder}.\nDo you REALLY want to contitue?", "sta Shortcuts Manager", "YesNo"))
             {
-                Settings.Default.fileAction = 0;
-                mf.ShowDialog(this);
+                confirm = mf.ShowDialog(this);
             }
-            if (Settings.Default.fileAction == 0)
+
+            if (confirm == DialogResult.Yes)
             {
-                string folderPath = Settings.Default.appFolder;
-                Directory.Delete(folderPath, true);
-                Directory.CreateDirectory(folderPath);
-                using (MessageForm mf = new MessageForm("Files deleted. Have a nice day :)", "sta Shortcuts Manager - completed", "Default"))
+                try
                 {
-                    mf.ShowDialog(this);
+                    string folderPath = Settings.Default.appFolder;
+                    if (Directory.Exists(folderPath))
+                        Directory.Delete(folderPath, true);
+                    Directory.CreateDirectory(folderPath);
+
+                    using (MessageForm mf = new MessageForm("Files deleted. Have a nice day :)", "sta Shortcuts Manager - completed", "Default"))
+                    {
+                        mf.ShowDialog(this);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    using (MessageForm mf = new MessageForm($"Failed to clean folder:\n{ex.Message}", "sta Shortcuts Manager - Error", "Default"))
+                    {
+                        mf.ShowDialog(this);
+                    }
                 }
             }
         }
@@ -210,9 +197,15 @@ namespace staShortcutsManager
         private async void updateAll_Click(object sender, EventArgs e)
         {
             this.Enabled = false;
-            await updateTask();
-            this.Enabled = true;
-            this.Focus();
+            try
+            {
+                await updateTask(Settings.Default.useSdd);
+            }
+            finally
+            {
+                this.Enabled = true;
+                this.Focus();
+            }
         }
 
         private void sddUse_CheckedChanged(object sender, EventArgs e)
@@ -224,38 +217,47 @@ namespace staShortcutsManager
         {
             if (sddUse.Checked)
             {
-                if (Functions.sddCheck() == false && Functions.InternetAvailability())
+                if (!Functions.sddCheck())
                 {
-                    Settings.Default.useSdd = true;
-
-                    await updateTask();
-
-                    if (Functions.sddCheck() == false)
+                    if (!Functions.InternetAvailability())
                     {
-                        using (MessageForm mf = new MessageForm($"Failed to download sdd. Please try again or download sdd manually.", "sta Shortcuts Manager - Error", "Default"))
+                        using (MessageForm mf = new MessageForm("Failed to download sdd: no internet connection. Please connect to it or download sdd manually.", "sta Shortcuts Manager - Error", "Default"))
                         {
                             mf.ShowDialog(this);
                         }
+                        return;
                     }
-                }
-                else if (!Functions.sddCheck() && !Functions.InternetAvailability())
-                {
-                    using (MessageForm mf = new MessageForm($"Failed to download sdd: no internet connection. Please connect to it or download sdd manually.", "sta Shortcuts Manager - Error", "Default"))
+
+                    this.Enabled = false;
+                    bool downloaded;
+                    try
                     {
-                        mf.ShowDialog(this);
+                        downloaded = await updateTask(true);
+                    }
+                    finally
+                    {
+                        this.Enabled = true;
+                    }
+
+                    if (!downloaded || !Functions.sddCheck())
+                    {
+                        using (MessageForm mf = new MessageForm("Failed to download sdd. Please try again or download sdd manually.", "sta Shortcuts Manager - Error", "Default"))
+                        {
+                            mf.ShowDialog(this);
+                        }
+                        return;
                     }
                 }
-                else
-                    Settings.Default.useSdd = sddUse.Checked;
-                Settings.Default.Save();
-                this.Close();
+
+                Settings.Default.useSdd = true;
             }
             else
             {
                 Settings.Default.useSdd = false;
-                Settings.Default.Save();
-                this.Close();
             }
+
+            Settings.Default.Save();
+            this.Close();
         }
 
         private void butCancel_Click(object sender, EventArgs e)
@@ -267,104 +269,65 @@ namespace staShortcutsManager
 
         #region Tasks
 
-        private async Task updateTask()
+        private async Task<bool> updateTask(bool downloadSdd)
         {
-            ProgressForm pf = new ProgressForm("Default");
-            pf.Location = new Point(
-                    this.Left + (this.Width - pf.Width) / 2,
-                    this.Top + (this.Height - pf.Height) / 2
-                );
-            pf.Show(this);
-            pf.UpdateProgress(0, $"Updating {(!Settings.Default.useSdd ? "sta" : "sdd")}...");
-
-            if (Functions.InternetAvailability())
-            {
-                try
-                {
-                    await Task.Delay(1300);
-                    await Task.Run(() =>
-                    {
-                        WebClient client = new WebClient();
-
-                        Uri staURI;
-                        string targetPath;
-                        string folderPath = @"C:\sta\";
-                        if (!Settings.Default.useSdd)
-                        {
-                            staURI = new Uri("https://github.com/Alexey-Proger/files/releases/download/SSM/sta.exe");
-                            targetPath = @"C:\sta\sta.exe";
-                        }
-                        else
-                        {
-                            staURI = new Uri("https://github.com/Alexey-Proger/files/releases/download/SSM/sdd.exe");
-                            targetPath = @"C:\sta\sdd.exe";
-                        }
-
-                        if (!Directory.Exists(folderPath))
-                        {
-                            Directory.CreateDirectory(folderPath);
-                        }
-
-                        try
-                        {
-                            client.DownloadProgressChanged += (s, e) =>
-                            {
-                                pf.UpdateProgress((e.ProgressPercentage), $"Updating {(!Settings.Default.useSdd ? "sta" : "sdd")}...");
-                            };
-
-                            client.DownloadFileAsync(staURI, targetPath);
-
-                            bool finished = false;
-
-                            client.DownloadFileCompleted += (s, e) =>
-                            {
-                                finished = true;
-                            };
-
-                            while (!finished)
-                            {
-                                Application.DoEvents();
-                                System.Threading.Thread.Sleep(10);
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            using (MessageForm mf = new MessageForm($"Failed to download {(Settings.Default.useSdd ? "sta" : "sdd")}.\nError: {ex}", "sta Shortcuts Manager - Error", "Default"))
-                            {
-                                mf.ShowDialog(this);
-                            }
-                            pf.Close();
-                            this.Enabled = true;
-                            return;
-                        }
-                    });
-                    await Task.Delay(800);
-                    pf.UpdateProgress(100, "Completed!");
-                    await Task.Delay(500);
-
-                    string Message = $"{(!Settings.Default.useSdd ? "sta" : "sdd")} updated successfully.";
-
-                    using (MessageForm mf = new MessageForm(Message, "sta Shortcuts Manager", "Default"))
-                    {
-                        mf.ShowDialog(this);
-                    }
-                    pf.Close();
-                }
-                catch (Exception ex)
-                {
-                    using (MessageForm mf = new MessageForm($"An error has occurred: \n{ex}", "sta Shortcuts Manager - Error", "Default"))
-                    {
-                        mf.ShowDialog(this);
-                    }
-                    pf.Close();
-                }
-            }
-            else
+            if (!Functions.InternetAvailability())
             {
                 using (MessageForm mf = new MessageForm("No Internet connection. Please connect and try again.", "sta Shortcuts Manager - Error", "Default"))
                 {
                     mf.ShowDialog(this);
                 }
+                return false;
+            }
+
+            string toolName = downloadSdd ? "sdd" : "sta";
+            ProgressForm pf = new ProgressForm("Default");
+            pf.Location = new Point(
+                this.Left + (this.Width - pf.Width) / 2,
+                this.Top + (this.Height - pf.Height) / 2
+            );
+
+            try
+            {
+                pf.Show(this);
+                pf.UpdateProgress(0, $"Updating {toolName}...");
+                await Task.Delay(500);
+
+                string folderPath = @"C:\sta\";
+                if (!Directory.Exists(folderPath))
+                    Directory.CreateDirectory(folderPath);
+
+                Uri uri = new Uri($"https://github.com/Alexey-Proger/files/releases/download/SSM/{toolName}.exe");
+                string targetPath = Path.Combine(folderPath, $"{toolName}.exe");
+
+                using (WebClient client = new WebClient())
+                {
+                    client.DownloadProgressChanged += (s, e) =>
+                    {
+                        pf.UpdateProgress(e.ProgressPercentage, $"Updating {toolName}...");
+                    };
+
+                    await client.DownloadFileTaskAsync(uri, targetPath);
+                }
+
+                pf.UpdateProgress(100, "Completed!");
+                await Task.Delay(400);
+                pf.ForceClose();
+
+                using (MessageForm mf = new MessageForm($"{toolName} updated successfully.", "sta Shortcuts Manager", "Default"))
+                {
+                    mf.ShowDialog(this);
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                pf.ForceClose();
+                using (MessageForm mf = new MessageForm($"Failed to download {toolName}.\nError: {ex.Message}", "sta Shortcuts Manager - Error", "Default"))
+                {
+                    mf.ShowDialog(this);
+                }
+                return false;
             }
         }
 

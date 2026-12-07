@@ -35,6 +35,7 @@ namespace staShortcutsManager
                     Yes.Location = new Point(GetProperSize(13), (this.Height - GetProperSize(90)));
                     OK.Location = new Point(GetProperSize(127), (this.Height - GetProperSize(90)));
                     Cancel.Location = new Point(GetProperSize(241), (this.Height - GetProperSize(90)));
+                    this.CancelButton = Cancel;
                     break;
                 case ("YesNo"):
                     Yes.Enabled = true;
@@ -56,7 +57,8 @@ namespace staShortcutsManager
                     Yes.Location = new Point(GetProperSize(13), (this.Height - GetProperSize(90)));
                     OK.Location = new Point(GetProperSize(127), (this.Height - GetProperSize(90)));
                     Cancel.Location = new Point(GetProperSize(241), (this.Height - GetProperSize(90)));
-                    if(Settings.Default.appFolder == @"C:\sta\bootfiles")
+                    this.CancelButton = Cancel;
+                    if (Settings.Default.appFolder == @"C:\sta\bootfiles")
                         OK.Enabled = false;
                     break;
             }
@@ -64,20 +66,19 @@ namespace staShortcutsManager
 
         private void Yes_Click(object sender, EventArgs e)
         {
-            Settings.Default.fileAction = 0;
+            this.DialogResult = DialogResult.Yes;
             this.Close();
         }
 
         private void OK_Click(object sender, EventArgs e)
         {
-            if (DM != "Default")
-                Settings.Default.fileAction = 1;
+            this.DialogResult = (DM == "Default") ? DialogResult.OK : DialogResult.No;
             this.Close();
         }
 
         private void Cancel_Click(object sender, EventArgs e)
         {
-            Settings.Default.fileAction = 2;
+            this.DialogResult = DialogResult.Cancel;
             this.Close();
         }
 

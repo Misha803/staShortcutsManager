@@ -1,4 +1,4 @@
-﻿using IWshRuntimeLibrary;
+﻿using System.Runtime.InteropServices.ComTypes;
 using staShortcutsManager.Properties;
 using System;
 using System.Collections.Generic;
@@ -76,8 +76,17 @@ namespace staShortcutsManager
             return "nf";
         }
 
-        public static void CreateShortcut(string bootPath, string shortcutName, bool customIcon, string iconLocation)
+        public static bool CreateShortcut(string bootPath, string shortcutName, bool customIcon, string iconLocation)
         {
+            if (string.IsNullOrWhiteSpace(shortcutName) || shortcutName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            {
+                using (MessageForm mf = new MessageForm("Shortcut name is empty or contains invalid characters (\\ / : * ? \" < > |).", "sta Shortcuts Manager - Error", "Default"))
+                {
+                    mf.ShowDialog();
+                }
+                return false;
+            }
+
             string shortcutFile = $"{shortcutName}.lnk";
             string targetPath = (Settings.Default.useSdd) ? sddLocation() : staLocation();
             string shortcutPath = Path.Combine(DesktopPath, shortcutFile);
@@ -88,30 +97,40 @@ namespace staShortcutsManager
                 {
                     mf.ShowDialog();
                 }
-                return;
+                return false;
             }
+
+            IShellLinkW link = null;
             try
             {
-                WshShell shell = new WshShell();
-                IWshShortcut shortcut = (IWshShortcut)shell.CreateShortcut(shortcutPath);
-                shortcut.TargetPath = targetPath;
-                shortcut.Arguments = $"-f -p \"{bootPath}\"";
-                shortcut.WorkingDirectory = Path.GetDirectoryName(targetPath);
-                shortcut.Description = $"StA shortcut for switching to {shortcutName}.";
+                link = (IShellLinkW)new ShellLink();
+                link.SetPath(targetPath);
+                link.SetArguments($"-f -p \"{bootPath}\"");
+                link.SetWorkingDirectory(Path.GetDirectoryName(targetPath));
+                link.SetDescription($"StA shortcut for switching to {shortcutName}.");
                 if (customIcon)
-                    shortcut.IconLocation = iconLocation;
-                shortcut.Save();
+                    link.SetIconLocation(iconLocation, 0);
+
+                ((IPersistFile)link).Save(shortcutPath, true);
+
                 using (MessageForm mf = new MessageForm($"{shortcutName} shortcut created successfully.", "sta Shortcuts Manager", "Default"))
                 {
                     mf.ShowDialog();
                 }
+                return true;
             }
             catch (Exception ex)
             {
-                using (MessageForm mf = new MessageForm($"An error has occurred while creating shortcut:\n{ex}", "sta Shortcuts Manager - Error", "Default"))
+                using (MessageForm mf = new MessageForm($"An error has occurred while creating shortcut:\n{ex.Message}", "sta Shortcuts Manager - Error", "Default"))
                 {
                     mf.ShowDialog();
                 }
+                return false;
+            }
+            finally
+            {
+                if (link != null)
+                    Marshal.FinalReleaseComObject(link);
             }
         }
 
@@ -137,11 +156,11 @@ namespace staShortcutsManager
             }
             try
             {
-                WebClient client = new WebClient();
-                client.DownloadFile(staUrl, staPath);
-                client.Dispose();
+                using (WebClient client = new WebClient())
+                {
+                    client.DownloadFile(staUrl, staPath);
+                }
                 return true;
-
             }
             catch (Exception ex)
             {
@@ -151,6 +170,36 @@ namespace staShortcutsManager
                 }
                 return false;
             }
+        }
+
+        [ComImport]
+        [Guid("00021401-0000-0000-C000-000000000046")]
+        [ClassInterface(ClassInterfaceType.None)]
+        private class ShellLink { }
+
+        [ComImport]
+        [Guid("000214F9-0000-0000-C000-000000000046")]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IShellLinkW
+        {
+            void GetPath(IntPtr file, int maxPath, IntPtr findData, uint flags);
+            void GetIDList(out IntPtr pidl);
+            void SetIDList(IntPtr pidl);
+            void GetDescription(IntPtr name, int maxName);
+            void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string name);
+            void GetWorkingDirectory(IntPtr dir, int maxPath);
+            void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string dir);
+            void GetArguments(IntPtr args, int maxPath);
+            void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string args);
+            void GetHotkey(out short hotkey);
+            void SetHotkey(short hotkey);
+            void GetShowCmd(out int showCmd);
+            void SetShowCmd(int showCmd);
+            void GetIconLocation(IntPtr iconPath, int maxPath, out int iconIndex);
+            void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string iconPath, int iconIndex);
+            void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string pathRel, uint reserved);
+            void Resolve(IntPtr hwnd, uint flags);
+            void SetPath([MarshalAs(UnmanagedType.LPWStr)] string file);
         }
     }
 }

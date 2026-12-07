@@ -40,29 +40,55 @@ namespace staShortcutsManager
             dontReboot.Image = (Image)new Bitmap((Image)(dontReboot.Checked ? Resources.on : Resources.off), new Size(GetProperSize(32), GetProperSize(32)));
         }
 
-        private void butFlash_Click(object sender, EventArgs e)
+        private async void butFlash_Click(object sender, EventArgs e)
         {
+            string toolName = Settings.Default.useSdd ? "sdd" : "sta";
+            string program = Settings.Default.useSdd ? Functions.sddLocation() : Functions.staLocation();
+
+            if (string.IsNullOrEmpty(program) || program == "nf" || !System.IO.File.Exists(program))
+            {
+                using (MessageForm mf = new MessageForm($"{toolName} not detected. Please reinstall it and try again.", "sta Shortcuts Manager - Error", "Default"))
+                {
+                    mf.ShowDialog(this);
+                }
+                return;
+            }
+
+            string processArgs = $"{(dontReboot.Checked ? "-n " : "")}-p \"{bootPath}\"";
+            this.Enabled = false;
+            bool ok = false;
+
             try
             {
-                string program = Settings.Default.useSdd ? Functions.sddLocation() : Functions.staLocation();
-                string processArgs = $"{((dontReboot.Checked) ? "-n" : "")} -p \"{bootPath}\"";
-                Process process = new Process();
-                process.StartInfo.FileName = program;
-                process.StartInfo.Arguments = processArgs;
-                process.StartInfo.UseShellExecute = true;
-                process.StartInfo.LoadUserProfile = true;
+                await Task.Run(() =>
+                {
+                    using (Process process = new Process())
+                    {
+                        process.StartInfo.FileName = program;
+                        process.StartInfo.Arguments = processArgs;
+                        process.StartInfo.UseShellExecute = true;
+                        process.StartInfo.LoadUserProfile = true;
 
-                process.Start();
-                process.WaitForExit();
+                        process.Start();
+                        process.WaitForExit();
+                    }
+                });
+                ok = true;
             }
             catch (Exception ex)
             {
-                using (MessageForm mf = new MessageForm($"An error has occurred:\n{ex}\nPlease try again.", "sta Shortcuts Manager - Error", "Default"))
+                using (MessageForm mf = new MessageForm($"An error has occurred:\n{ex.Message}\nPlease try again.", "sta Shortcuts Manager - Error", "Default"))
                 {
-                    mf.ShowDialog();
+                    mf.ShowDialog(this);
                 }
             }
-            this.Close();
+            finally
+            {
+                this.Enabled = true;
+            }
+
+            if (ok)
+                this.Close();
         }
 
         private int GetProperSize(int size)

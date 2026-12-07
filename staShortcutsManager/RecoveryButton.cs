@@ -13,8 +13,6 @@ namespace staShortcutsManager
 {
     public partial class RecoveryButton : UserControl
     {
-        public new event EventHandler Click;
-
         private int recoveryIcon = 0;
         private string recoveryDesc = "Default description";
 
